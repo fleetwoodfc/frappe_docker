@@ -73,7 +73,7 @@ def get_args_parser():
         action="store",
         type=str,
         help="frappe repo to use, default: version-15",  # noqa: E501
-        default="version-15",
+        default="develop",
     )
     parser.add_argument(
         "-p",
@@ -142,57 +142,24 @@ def init_bench_if_not_exist(args):
             "-c",
             init_command,
         ]
-        subprocess.call(command, env=env, cwd=os.getcwd())
+        run_cmd(command, env=env, cwd=os.getcwd())
         cprint("Configuring Bench ...", level=2)
         cprint("Set db_host", level=3)
         if args.db_type:
             cprint(f"Setting db_type to {args.db_type}", level=3)
-            subprocess.call(
-                ["bench", "set-config", "-g", "db_type", args.db_type],
-                cwd=os.path.join(os.getcwd(), args.bench_name),
-            )
+            run_cmd(["bench", "set-config", "-g", "db_type", args.db_type], cwd=os.path.join(os.getcwd(), args.bench_name))
 
         cprint("Set redis_cache to redis://redis-cache:6379", level=3)
-        subprocess.call(
-            [
-                "bench",
-                "set-config",
-                "-g",
-                "redis_cache",
-                "redis://redis-cache:6379",
-            ],
-            cwd=os.getcwd() + "/" + args.bench_name,
-        )
+        run_cmd(["bench", "set-config", "-g", "redis_cache", "redis://redis-cache:6379"], cwd=os.getcwd() + "/" + args.bench_name)
         cprint("Set redis_queue to redis://redis-queue:6379", level=3)
-        subprocess.call(
-            [
-                "bench",
-                "set-config",
-                "-g",
-                "redis_queue",
-                "redis://redis-queue:6379",
-            ],
-            cwd=os.getcwd() + "/" + args.bench_name,
-        )
+        run_cmd(["bench", "set-config", "-g", "redis_queue", "redis://redis-queue:6379"], cwd=os.getcwd() + "/" + args.bench_name)
         cprint(
             "Set redis_socketio to redis://redis-queue:6379 for backward compatibility",  # noqa: E501
             level=3,
         )
-        subprocess.call(
-            [
-                "bench",
-                "set-config",
-                "-g",
-                "redis_socketio",
-                "redis://redis-queue:6379",
-            ],
-            cwd=os.getcwd() + "/" + args.bench_name,
-        )
+        run_cmd(["bench", "set-config", "-g", "redis_socketio", "redis://redis-queue:6379"], cwd=os.getcwd() + "/" + args.bench_name)
         cprint("Set developer_mode", level=3)
-        subprocess.call(
-            ["bench", "set-config", "-gp", "developer_mode", "1"],
-            cwd=os.getcwd() + "/" + args.bench_name,
-        )
+        run_cmd(["bench", "set-config", "-gp", "developer_mode", "1"], cwd=os.getcwd() + "/" + args.bench_name)
     except subprocess.CalledProcessError as e:
         cprint(e.output, level=1)
 
@@ -200,10 +167,7 @@ def init_bench_if_not_exist(args):
 def create_site_in_bench(args):
     if "mariadb" == args.db_type:
         cprint("Set db_host", level=3)
-        subprocess.call(
-            ["bench", "set-config", "-g", "db_host", "mariadb"],
-            cwd=os.getcwd() + "/" + args.bench_name,
-        )
+        run_cmd(["bench", "set-config", "-g", "db_host", "mariadb"], cwd=os.getcwd() + "/" + args.bench_name)
         new_site_cmd = [
             "bench",
             "new-site",
@@ -235,10 +199,43 @@ def create_site_in_bench(args):
         new_site_cmd.append(f"--install-app={app}")
     new_site_cmd.append(args.site_name)
     cprint(f"Creating Site {args.site_name} ...", level=2)
-    subprocess.call(
-        new_site_cmd,
-        cwd=os.getcwd() + "/" + args.bench_name,
+    run_cmd(new_site_cmd, cwd=os.getcwd() + "/" + args.bench_name)
+
+
+def run_cmd(command, env=None, cwd=None):
+    """Run a command robustly, ensuring child is terminated and reaped on interrupts."""
+    if isinstance(command, str):
+        shell = True
+    else:
+        shell = False
+
+    proc = subprocess.Popen(
+        command,
+        stdout=None,
+        stderr=None,
+        shell=shell,
+        cwd=cwd,
+        env=env or os.environ.copy(),
     )
+    try:
+        return_code = proc.wait()
+    except KeyboardInterrupt:
+        try:
+            proc.terminate()
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        raise
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        raise
+    if return_code:
+        raise subprocess.CalledProcessError(return_code, command)
+    return return_code
 
 
 if __name__ == "__main__":
